@@ -1,0 +1,36 @@
+name: Changelog Monitor
+
+on:
+  schedule:
+    - cron: '0 23 * * *'  # 毎日23:00 UTC = 翌8:00 JST
+  workflow_dispatch:       # GitHub上から手動実行も可能
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore changelog cache
+        uses: actions/cache@v4
+        with:
+          path: changelog_cache.json
+          key: changelog-cache-${{ github.run_id }}
+          restore-keys: changelog-cache-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install Playwright browsers
+        run: playwright install chromium --with-deps
+
+      - name: Run monitor
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python monitor.py
