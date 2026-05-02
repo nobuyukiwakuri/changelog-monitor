@@ -29,7 +29,15 @@ def fetch_changelog():
         browser = p.chromium.launch()
         page = browser.new_page()
         page.goto(CHANGELOG_URL, wait_until="networkidle", timeout=60000)
-        content = page.evaluate("document.body.innerText")
+        content = page.evaluate("""
+            () => {
+                for (const sel of ['article', 'main', '[class*="prose"]', '[class*="content"]']) {
+                    const el = document.querySelector(sel);
+                    if (el && el.innerText.trim().length > 100) return el.innerText;
+                }
+                return document.body.innerText;
+            }
+        """)
         browser.close()
         return content
 
@@ -58,15 +66,15 @@ def get_diff(old_content, new_content):
     return "\n".join(added)
 
 
-def summarize(text, num_sentences=8):
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if len(s.strip()) > 20]
-    if len(sentences) <= num_sentences:
-        return text
+def summarize(text, max_lines=15):
+    lines = [l.strip() for l in text.split('\n') if len(l.strip()) > 15]
+    if len(lines) <= max_lines:
+        return '\n'.join(lines)
     words = re.findall(r'\w+', text.lower())
     freq = Counter(words)
-    scores = {i: sum(freq[w] for w in re.findall(r'\w+', s.lower())) for i, s in enumerate(sentences)}
-    top = sorted(sorted(scores, key=scores.get, reverse=True)[:num_sentences])
-    return " ".join(sentences[i] for i in top)
+    scores = {i: sum(freq[w] for w in re.findall(r'\w+', l.lower())) for i, l in enumerate(lines)}
+    top = sorted(sorted(scores, key=scores.get, reverse=True)[:max_lines])
+    return '\n'.join(lines[i] for i in top)
 
 
 def translate(text):
