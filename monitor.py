@@ -21,6 +21,7 @@ NEWS_SOURCES = [
     {"name": "ITmedia", "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml"},
     {"name": "日経クロステック", "url": "https://xtech.nikkei.com/rss/index.rdf"},
     {"name": "日経ビジネス", "url": "https://business.nikkei.com/rss/sns/nb.rdf"},
+    {"name": "AWSブログ", "url": "https://aws.amazon.com/jp/blogs/news/feed/"},
 ]
 
 
@@ -46,14 +47,15 @@ def load_cache():
     if os.path.exists(CACHE_FILE):
         with open(CACHE_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    return {"content": "", "hash": ""}
+    return {"content": "", "hash": "", "seen_news_links": []}
 
 
-def save_cache(content):
+def save_cache(content, seen_news_links):
     data = {
         "content": content,
         "hash": hashlib.md5(content.encode()).hexdigest(),
         "updated_at": datetime.now().isoformat(),
+        "seen_news_links": seen_news_links[-500:],  # 上限500件
     }
     with open(CACHE_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
@@ -85,21 +87,23 @@ def translate(text):
     return "\n".join(translated)
 
 
-def fetch_news():
+def fetch_news_diff(seen_links):
     sections = []
+    new_links = list(seen_links)
     for source in NEWS_SOURCES:
         try:
             feed = feedparser.parse(source["url"])
-            entries = feed.entries[:5]
-            if not entries:
+            new_entries = [e for e in feed.entries[:10] if e.link not in seen_links]
+            if not new_entries:
                 continue
             lines = [f"*{source['name']}*"]
-            for entry in entries:
+            for entry in new_entries:
                 lines.append(f"• <{entry.link}|{entry.title}>")
+                new_links.append(entry.link)
             sections.append("\n".join(lines))
         except Exception as e:
             print(f"{source['name']} 取得失敗: {e}")
-    return "\n\n".join(sections)
+    return "\n\n".join(sections), new_links
 
 
 def send_slack(text):
@@ -117,6 +121,8 @@ def main():
     current_hash = hashlib.md5(current_content.encode()).hexdigest()
     cache = load_cache()
 
+    changelog_to_save = cache.get("content", current_content)
+
     if cache["hash"] != current_hash:
         diff = get_diff(cache.get("content", ""), current_content)
         has_changes = bool(diff.strip()) and bool(cache.get("content"))
@@ -129,17 +135,23 @@ def main():
             changelog_msg = f"*[Claude Code] Changelog最新情報 - {today}*\n\n{translated}\n\n原文: {CHANGELOG_URL}"
 
         send_slack(changelog_msg)
-        save_cache(current_content)
+        changelog_to_save = current_content
         print("Changelog通知完了")
     else:
         print("Changelog変更なし - スキップ")
 
-    # ニュース
-    news_text = fetch_news()
+    # ニュース（前回未掲載分のみ）
+    seen_links = set(cache.get("seen_news_links", []))
+    news_text, new_seen_links = fetch_news_diff(seen_links)
     if news_text:
         news_msg = f"*[最新ニュース] {today}*\n\n{news_text}"
         send_slack(news_msg)
         print("ニュース通知完了")
+    else:
+        new_seen_links = list(seen_links)
+        print("ニュース新着なし - スキップ")
+
+    save_cache(changelog_to_save, new_seen_links)
 
 
 if __name__ == "__main__":
