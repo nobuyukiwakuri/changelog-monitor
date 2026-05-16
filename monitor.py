@@ -16,6 +16,7 @@ load_dotenv()
 CHANGELOG_URL = "https://code.claude.com/docs/en/changelog"
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "changelog_cache.json")
 SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
+FORCE_SEND = os.getenv("FORCE_SEND", "false").lower() == "true"
 
 NEWS_SOURCES = [
     {"name": "ITmedia", "url": "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml"},
@@ -117,7 +118,7 @@ def main():
     current_hash = hashlib.md5(current_content.encode()).hexdigest()
     cache = load_cache()
 
-    if cache["hash"] != current_hash:
+    if FORCE_SEND or cache["hash"] != current_hash:
         diff = get_diff(cache.get("content", ""), current_content)
         has_changes = bool(diff.strip()) and bool(cache.get("content"))
         target_text = diff if has_changes else current_content[:4500]
